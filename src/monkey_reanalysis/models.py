@@ -1,0 +1,76 @@
+"""PT value functions (Veselic et al. 2025, Cell).
+
+Paper notation -> code:
+    - w_M -> u(M, alpha)
+    - w_P -> w(P, gamma)
+    - paper's beta = gamma here.
+"""
+import numpy as np
+
+PT_COLS = ('mag_L', 'prob_L', 'mag_R', 'prob_R', 'choice_L')   # order of nll_pt1's data args
+
+def session_arrays(df):
+    """Arrays for nll_pt1, in PT_COLS order."""
+    return tuple(df[c].to_numpy() for c in PT_COLS)
+
+def u(M, alpha):
+    """Utility of magnitude: u(M) = M**alpha"""
+    return M ** alpha
+
+def w(P, gamma):
+    """Prelec (1998) one-parameter probability weighting: w(P) = exp(-(-ln P)**gamma).
+
+    Parameters
+    ----------
+    P : float or np.ndarray
+        Objective reward probability, in (0, 1]. P = 0 is undefined (log 0); task uses 0.1-0.9.
+    gamma : float
+        Curvature. gamma = 1 -> w(P) = P (no distortion).
+        gamma < 1 -> inverse-S: small P overweighted, large P underweighted.
+        gamma > 1 -> S-shaped (the reverse).
+        Fixed point at P = 1/e (~0.37) for every gamma. Authors' bounds: [0.1, 1].
+
+    Returns
+    -------
+    float or np.ndarray
+        Subjective decision weight, same shape as P.
+    """
+    return np.exp(-(-np.log(P)) ** gamma)
+
+def sv(M, P, alpha, gamma):
+    """Multiplicative subjective value"""
+    return u(M, alpha)*w(P, gamma)
+
+def nll_pt1(params, mag_L, prob_L, mag_R, prob_R, choice_L):
+    """Negative log-likelihood of PT model 1 (Veselic et al. 2025; authors' fit_ProspectTheory1.m).
+
+    SV = u(M, alpha) * w(P, gamma)
+    P(left) = sigmoid(z),  z = theta * (SV_L - SV_R)
+    NLL = -sum_t [ y_t * z_t - log(1 + exp(z_t)) ],  y_t = choice_L
+    (the stable form of -sum log P(chosen); never evaluates log(0)).
+
+    Parameters
+    ----------
+    params : sequence of 3 floats, ORDER = (alpha, gamma, theta)
+        alpha : utility curvature. Authors' bounds [0.1, 1].
+        gamma : Prelec curvature (paper's beta). Bounds [0.1, 1].
+        theta : inverse temperature (choice consistency). Bounds [0.1, 10].
+    mag_L, prob_L, mag_R, prob_R : np.ndarray, shape (n_trials,)
+        Cue values of the left/right option on each trial.
+    choice_L : np.ndarray of {0, 1}, shape (n_trials,)
+        1 if the left option was chosen.
+
+    Returns
+    -------
+    float
+        Summed NLL over trials (lower = better fit). Not comparable across sessions with
+        different trial counts without normalizing.
+
+    Notes
+    -----
+    No side-bias or lapse term. With alpha = gamma = 1 this is a no-intercept logistic
+    regression of choice_L on (EV_L - EV_R) with slope theta.
+    """
+    alpha, gamma, theta = params
+    z = theta * (sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma))
+    return -np.sum((choice_L * z) - np.logaddexp(0, z))
