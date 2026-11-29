@@ -74,3 +74,13 @@ def nll_pt1(params, mag_L, prob_L, mag_R, prob_R, choice_L):
     alpha, gamma, theta = params
     z = theta * (sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma))
     return -np.sum((choice_L * z) - np.logaddexp(0, z))
+
+def simulate_choices(params, mag_L, prob_L, mag_R, prob_R, rng):
+    """Simulate choices from PT model 1 (forward model of nll_pt1).
+    
+    Returns choice_L as 0/1 ints."""
+    from scipy.special import expit
+    alpha, gamma, theta = params
+    z = theta * (sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma))
+    p_left = expit(z)
+    return (rng.random(len(z)) < p_left).astype(int)
