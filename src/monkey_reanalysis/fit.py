@@ -6,7 +6,7 @@ from monkey_reanalysis.models import nll_pt1, session_arrays
 BOUNDS_PT1 = [(0.1, 1), (0.1, 1), (0.1, 10)]     # (alpha, gamma, theta), authors' fit_ProspectTheory1.m
 START_AUTHORS = (1.0, 1.0, 10.0)                  # auxStruct.alpha/gamma/theta
 
-def fit_session(df, n_random=10, seed=0):
+def fit_session(df, n_random=10, seed=0, bounds=BOUNDS_PT1):
     """
     Fit prospect theory model 1 to one session: authors' start + n_random uniform starts
     
@@ -17,10 +17,10 @@ def fit_session(df, n_random=10, seed=0):
     """
     args = session_arrays(df)
     rng = np.random.default_rng(seed)
-    lo, hi = np.array(BOUNDS_PT1).T
+    lo, hi = np.array(bounds).T
     starts = [np.array(START_AUTHORS)] + [rng.uniform(lo, hi) for _ in range(n_random)]
 
-    fits = [minimize(nll_pt1, x0, args=args, method='L-BFGS-B', bounds=BOUNDS_PT1) for x0 in starts]
+    fits = [minimize(nll_pt1, x0, args=args, method='L-BFGS-B', bounds=bounds) for x0 in starts]
     nlls = [f.fun for f in fits]
     best = int(np.argmin(nlls))
 
