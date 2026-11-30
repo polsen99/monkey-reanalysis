@@ -6,6 +6,7 @@ from monkey_reanalysis.models import nll_pt1, session_arrays
 BOUNDS_PT1 = [(0.1, 1), (0.1, 1), (0.1, 10)]     # (alpha, gamma, theta), authors' fit_ProspectTheory1.m
 BOUNDS_PT2_ASIS = [(0.1, 1), (0.1, 1), (0.1, 10), (0.1, 1)]
 BOUNDS_PT2_FIXED = [(0.1, 1), (0.1, 1), (0.1, 10), (0.0, 1)]
+BOUNDS_PT2_FIXED_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100), (0.0, 1)]   # theta cap 10 -> 100
 START_AUTHORS = (1.0, 1.0, 10.0)                  # auxStruct.alpha/gamma/theta
 START_PT2 = (1.0, 1.0, 10.0, 0.0)
 
