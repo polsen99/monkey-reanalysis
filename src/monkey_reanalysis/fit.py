@@ -10,6 +10,11 @@ BOUNDS_PT2_FIXED = [(0.1, 1), (0.1, 1), (0.1, 10), (0.0, 1)]
 BOUNDS_PT2_FIXED_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100), (0.0, 1)]   # theta cap 10 -> 100
 START_AUTHORS = (1.0, 1.0, 10.0)                  # auxStruct.alpha/gamma/theta
 START_PT2 = (1.0, 1.0, 10.0, 0.0)
+# (alpha, gamma, theta, delta, zeta); authors' fit_ProspectTheory3.m bounds
+BOUNDS_PT3_ASIS = [(0.1, 1), (0.1, 1), (0.1, 10), (0.1, 1), (-0.1, 0.1)]
+BOUNDS_PT3_FIXED = [(0.1, 1), (0.1, 1), (0.1, 10), (0.0, 1), (-1, 1)]
+BOUNDS_PT3_FIXED_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100), (0.0, 1), (-1, 1)]   # theta cap 10 -> 100
+START_PT3 = (1.0, 1.0, 10.0, 0.0, 0.0)              # auxStruct delta = zeta = 0
 
 def fit_session(df, n_random=10, seed=0, bounds=BOUNDS_PT1, nll=nll_pt1,
                 start=START_AUTHORS, names=('alpha', 'gamma', 'theta')):
