@@ -6,6 +6,7 @@ Paper notation -> code:
     - paper's beta = gamma here.
 """
 import numpy as np
+from scipy.special import expit  # pyright: ignore[reportAttributeAccessIssue]  (compiled ufunc; exists at runtime, missing from scipy's type stubs)
 
 PT_COLS = ('mag_L', 'prob_L', 'mag_R', 'prob_R', 'choice_L')   # order of nll_pt1's data args
 
@@ -79,7 +80,6 @@ def simulate_choices(params, mag_L, prob_L, mag_R, prob_R, rng):
     """Simulate choices from PT model 1 (forward model of nll_pt1).
     
     Returns choice_L as 0/1 ints."""
-    from scipy.special import expit
     alpha, gamma, theta = params
     z = theta * (sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma))
     p_left = expit(z)
