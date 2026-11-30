@@ -6,7 +6,7 @@ Paper notation -> code:
     - paper's beta = gamma here.
 """
 import numpy as np
-from scipy.special import expit  # pyright: ignore[reportAttributeAccessIssue]  (compiled ufunc; exists at runtime, missing from scipy's type stubs)
+from scipy.special import expit, log_expit  # pyright: ignore[reportAttributeAccessIssue]  (compiled ufunc; exists at runtime, missing from scipy's type stubs)
 
 PT_COLS = ('mag_L', 'prob_L', 'mag_R', 'prob_R', 'choice_L')   # order of nll_pt1's data args
 
@@ -126,4 +126,99 @@ def nll_pt2(params, mag_L, prob_L, mag_R, prob_R, choice_L):
     s = 2 * choice_L - 1                                   # +1 if chose left, -1 if right
     p_chosen = (1 - delta) * expit(s * z) + delta / 2      # sigma(-z) = 1 - sigma(z), no cancellation
     return -np.sum(np.log(p_chosen))
-    
+
+def nll_pt3_asis(params, mag_L, prob_L, mag_R, prob_R, choice_L):
+    """Negative log-likelihood of PT model 3 as the authors' code computes it (fit_ProspectTheory3.m).
+
+    For replication only: reproduces two bugs in the authors' code (see Notes).
+
+    rep_t = 1 if choice_t == choice_{t-1} (t >= 2), else 0        <- uses the CURRENT choice
+    P(chosen_t) = (1 - delta) * sigmoid(theta * (s_t * (SV_L - SV_R) + zeta * rep_t))
+    s_t = +1 if chose left, -1 if right;  SV = M**alpha * exp(-(-ln P)**gamma)
+    NLL = -sum_t log P(chosen_t)
+
+    Parameters
+    ----------
+    params : sequence of 5 floats, ORDER = (alpha, gamma, theta, delta, zeta)
+        alpha : utility curvature. Authors' bounds [0.1, 1].
+        gamma : Prelec curvature (paper's beta). Bounds [0.1, 1].
+        theta : inverse temperature. Bounds [0.1, 10].
+        delta : "lapse" rate. Bounds [0.1, 1]. Here it only scales the likelihood down (see Notes);
+            delta = 1 gives log(0) = -inf.
+        zeta : side-repetition bonus, in SV units (inside theta). Bounds [-0.1, 0.1].
+        Authors' start (auxStruct): (1, 1, 10, 0, 0).
+    mag_L, prob_L, mag_R, prob_R : np.ndarray, shape (n_trials,)
+        Cue values of the left/right option on each trial.
+    choice_L : np.ndarray of {0, 1}, shape (n_trials,)
+        1 if the left option was chosen. Must be one session in chronological order.
+
+    Returns
+    -------
+    float
+        Summed NLL over trials (lower = better fit).
+
+    Notes
+    -----
+    - The authors' perseveranceL/R vectors (repeat AND chose L / repeat AND chose R) combine into
+      `rep` when we only evaluate the chosen option. The zeta term always favors the chosen option,
+      so it is not multiplied by s.
+    - Bug 1 (leak): rep uses the current choice, so zeta > 0 always helps. The paper's model uses
+      only the previous choice (ch_S = +-1); see nll_pt3.
+    - Bug 2 (lapse): the authors' lapse term delta * (1/(1+exp(pers*zeta)))' uses mrdivide (`/`) on a
+      column vector, not element-wise `./`. That solves x*v = 1 and gives ~0 on all but one trial,
+      so it is dropped here: P(L) + P(R) = 1 - delta, not 1. Matches MATLAB except on one trial per session.
+    """
+    alpha, gamma, theta, delta, zeta = params
+    s = 2 * choice_L - 1
+    rep = np.r_[0, (choice_L[1:] == choice_L[:-1]).astype(float)]
+    dsv = sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma)
+    log_p = np.log(1 - delta) + log_expit(theta * (s * dsv + zeta * rep))
+    return -np.sum(log_p)
+
+def nll_pt3(params, mag_L, prob_L, mag_R, prob_R, choice_L, lapse_sign=-1):
+    """Negative log-likelihood of PT model 3 as the paper defines it, with the code's bugs fixed.
+
+    PT + lapse + side-repetition bias (Veselic et al. 2025 Methods; Bongioanni et al.):
+    ch_t = +1 if chose left on trial t-1, -1 if right, 0 on the first trial (no history)
+    P(left_t) = (1 - delta) * sigmoid(theta * (SV_L - SV_R + zeta * ch_t))      # engaged
+              + delta * sigmoid(lapse_sign * zeta * ch_t)                       # lapse: side habit only
+    NLL = -sum_t log P(chosen_t)
+    zeta = 0 -> model 2 (lapse = delta / 2);  zeta = delta = 0 -> model 1.
+
+    Parameters
+    ----------
+    params : sequence of 5 floats, ORDER = (alpha, gamma, theta, delta, zeta)
+        alpha : utility curvature, [0.1, 1].
+        gamma : Prelec curvature (paper's beta), [0.1, 1].
+        theta : inverse temperature. Authors' ub 10; the cap biases alpha, gamma (try 100).
+        delta : lapse rate in [0, 1] (authors' lb 0.1 removed so model 2 is nested).
+        zeta : side-repetition bias, in SV units inside theta; > 0 = tends to repeat the last side.
+            Authors' bounds [-0.1, 0.1] make it nearly inert; [-1, 1] is a reasonable widening.
+    mag_L, prob_L, mag_R, prob_R : np.ndarray, shape (n_trials,)
+        Cue values of the left/right option on each trial.
+    choice_L : np.ndarray of {0, 1}, shape (n_trials,)
+        1 if the left option was chosen. Must be one session in chronological order.
+    lapse_sign : {-1, +1}
+        -1 = paper as printed (lapse term delta / (1 + e^{ch * zeta})): for zeta > 0, engaged
+        choices favor repeating but lapses favor switching (likely a sign error).
+        +1 = consistent: lapses also favor repeating. Pass via functools.partial to fit_session.
+
+    Returns
+    -------
+    float
+        Summed NLL over trials (lower = better fit).
+
+    Notes
+    -----
+    Fixes vs the authors' code: ch uses only the previous choice (no current-choice leak), coded
+    +-1 as in the paper; the lapse term is element-wise. Multiplying by s turns P(left) into
+    P(chosen) for both terms, as sigmoid(-x) = 1 - sigmoid(x).
+    """
+    alpha, gamma, theta, delta, zeta = params
+    s = 2 * choice_L - 1            # chosen side, +-1
+    c_prev = np.r_[0, s[:-1]]       # previous side 
+    dsv = sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma)
+    p_engaged = expit(s * theta * (dsv + zeta * c_prev)) # P(chosen|engaged)
+    p_lapse = expit(lapse_sign*s * zeta * c_prev)                  # P(chosen|lapse)
+    p_chosen = (1 - delta) * p_engaged + delta * p_lapse
+    return -np.sum(np.log(p_chosen))
