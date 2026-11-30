@@ -15,3 +15,6 @@ uv run nbstripout --install
 
 ### Status
 2026-11-27: initialized
+
+### Settings
+**PT1 settings**: bounds = BOUNDS_PT1, start = START_AUTHORS + 10 uniform starts, seed = 0, L-BFGS-B
