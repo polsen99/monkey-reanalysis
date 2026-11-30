@@ -25,6 +25,16 @@ def test_pt2_no_lapse_equals_pt1(trials, params):
     assert np.isclose(nll_pt2((*params, 0.0), *trials), nll_pt1(params, *trials))
 
 
+def test_pt2_no_lapse_finite_at_large_z():
+    """delta = 0, |z| > 37: 1 - expit(z) rounds to 0, so a naive P(right) gives -inf log-lik.
+    One unlikely right choice must still give a finite NLL equal to nll_pt1."""
+    one = np.ones(1)
+    args = (0.95 * one, 0.9 * one, 0.15 * one, 0.1 * one, np.zeros(1, dtype=int))   # z ~ +80, chose right
+    params = (1.0, 1.0, 100.0)
+    assert np.isfinite(nll_pt2((*params, 0.0), *args))
+    assert np.isclose(nll_pt2((*params, 0.0), *args), nll_pt1(params, *args))
+
+
 @pytest.mark.parametrize('params', PARAM_SETS)
 def test_pt2_full_lapse_is_coin_flip(trials, params):
     """delta = 1 means every choice is random: NLL = n * ln 2, whatever the other params."""

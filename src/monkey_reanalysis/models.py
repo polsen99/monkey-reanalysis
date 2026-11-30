@@ -117,12 +117,13 @@ def nll_pt2(params, mag_L, prob_L, mag_R, prob_R, choice_L):
     Notes
     -----
     The log of a mixture has no logaddexp-style simplification, so log P is computed directly.
-    This is safe here: |z| <= theta_max * max|SV_L - SV_R| is small (<= ~100), so sigmoid(z)
-    never underflows to 0 and log P(chosen) stays finite.
+    P(chosen) uses sigmoid(s * z) with s = +1 (chose left) / -1 (chose right), NOT 1 - P(left):
+    for z >~ 37, expit(z) rounds to 1.0 in float64, so 1 - P(left) = 0 and log gives -inf
+    (hit with theta ub 100 and delta = 0). expit(s * z) only underflows for s * z < ~-745.
     """
     alpha, gamma, theta, delta = params
     z = theta * (sv(mag_L, prob_L, alpha, gamma) - sv(mag_R, prob_R, alpha, gamma))
-    p_left = (1 - delta) * expit(z) + delta / 2
-    p_chosen = np.where(choice_L == 1, p_left, 1 - p_left)
+    s = 2 * choice_L - 1                                   # +1 if chose left, -1 if right
+    p_chosen = (1 - delta) * expit(s * z) + delta / 2      # sigma(-z) = 1 - sigma(z), no cancellation
     return -np.sum(np.log(p_chosen))
     
