@@ -1,7 +1,7 @@
 import numpy as np
 from scipy.optimize import minimize
 
-from monkey_reanalysis.models import nll_pt1, session_arrays
+from monkey_reanalysis.models import NHB_MODELS, nll_pt1, session_arrays
 
 BOUNDS_PT1 = [(0.1, 1), (0.1, 1), (0.1, 10)]     # (alpha, gamma, theta), authors' fit_ProspectTheory1.m
 BOUNDS_PT1_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100)]   # theta cap 10 -> 100
@@ -15,6 +15,33 @@ BOUNDS_PT3_ASIS = [(0.1, 1), (0.1, 1), (0.1, 10), (0.1, 1), (-0.1, 0.1)]
 BOUNDS_PT3_FIXED = [(0.1, 1), (0.1, 1), (0.1, 10), (0.0, 1), (-1, 1)]
 BOUNDS_PT3_FIXED_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100), (0.0, 1), (-1, 1)]   # theta cap 10 -> 100
 START_PT3 = (1.0, 1.0, 10.0, 0.0, 0.0)              # auxStruct delta = zeta = 0
+
+# NHB 2019 models: bounds and starts BY NAME; nhb_fit_kwargs puts them in each model's free-param order
+BOUNDS_NHB = {
+    'omega_sum': (0.0, 100.0),   # scale (theta's role); ub 100 = PT1 theta <= 100
+    'beta_m':    (0.0, 1.0),     # weight of u(m) in the additive part (Eq 6)
+    'beta_mult': (0.0, 1.0),     # 0 = additive, 1 = multiplicative
+    'rho':       (0.1, 1.0),     # same as PT1 alpha (widening deferred)
+    'gamma':     (0.1, 1.0),     # same as PT1 gamma
+}
+# multiplicative: omega_sum lb 0.1 so multiplicative SU has exactly BOUNDS_PT1_HIGH_THETA
+BOUNDS_NHB_OVERRIDES = {'multiplicative': {'omega_sum': (0.1, 100.0)}}
+START_NHB = {'omega_sum': 10.0, 'beta_m': 0.5, 'beta_mult': 0.5, 'rho': 1.0, 'gamma': 1.0}   # omega/rho/gamma = authors' PT1 start
+
+
+def nhb_fit_kwargs(structure, flavour):
+    """Everything fit_session needs for one NHB model: fit_session(df, **nhb_fit_kwargs('additive', 'SU')).
+
+    Returns dict with nll, names, bounds, start; bounds and start are in the model's free-param order.
+    """
+    nll, names = NHB_MODELS[(structure, flavour)]
+    bounds_by_name = BOUNDS_NHB | BOUNDS_NHB_OVERRIDES.get(structure, {})
+    return {
+        'nll': nll,
+        'names': names,
+        'bounds': [bounds_by_name[n] for n in names],
+        'start': tuple(START_NHB[n] for n in names),
+    }
 
 def fit_session(df, n_random=10, seed=0, bounds=BOUNDS_PT1, nll=nll_pt1,
                 start=START_AUTHORS, names=('alpha', 'gamma', 'theta')):

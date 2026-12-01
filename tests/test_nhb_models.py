@@ -147,3 +147,17 @@ def test_multiplicative_su_reproduces_pt1_high_theta_fits():
     for r in fits.itertuples():
         arrays = session_arrays(trials[(trials.monkey == r.monkey) & (trials.session == r.session)])
         assert np.isclose(nll((r.theta, r.alpha, r.gamma), *arrays), r.nll), (r.monkey, r.session)
+
+
+# --- fit settings -----------------------------------------------------------------------------
+
+def test_nhb_fit_kwargs_order_and_pt1_match():
+    """Bounds/start line up with each model's names; multiplicative SU = PT1 theta <= 100 (reordered)."""
+    from monkey_reanalysis.fit import BOUNDS_PT1_HIGH_THETA, nhb_fit_kwargs
+    for s, f in NHB_MODELS:
+        kw = nhb_fit_kwargs(s, f)
+        assert len(kw['names']) == len(kw['bounds']) == len(kw['start']), (s, f)
+    kw = nhb_fit_kwargs('multiplicative', 'SU')
+    a, g, t = BOUNDS_PT1_HIGH_THETA                 # PT1 order (alpha, gamma, theta)
+    assert kw['bounds'] == [t, a, g]                # NHB order (omega_sum, rho, gamma)
+    assert kw['start'] == (10.0, 1.0, 1.0)
