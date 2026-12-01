@@ -102,3 +102,17 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
     assert len(trials) == N_TRIALS, f'{len(trials)} trials, expected {N_TRIALS}'
 
     return trials
+
+
+def diagnostic_trials(df: pd.DataFrame) -> pd.Series:
+    """True where EV (m*p) and equal-weight additive (m+p) prefer opposite options.
+
+    Both rules in their simplest form (no rho, gamma, omega), so this is a rough design property of
+    the trial, not a model-based quantity. Ties under either rule count as not diagnostic.
+    Cue values are rounded to 2 dp first: raw levels carry float noise (0.5499999...) that
+    would turn exact ties into tiny nonzero differences.
+    """
+    mL, pL, mR, pR = (df[c].round(2) for c in ('mag_L', 'prob_L', 'mag_R', 'prob_R'))
+    d_ev = (mL * pL - mR * pR).round(6)
+    d_add = ((mL + pL) - (mR + pR)).round(6)
+    return np.sign(d_ev) * np.sign(d_add) < 0
