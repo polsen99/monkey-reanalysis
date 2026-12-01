@@ -9,6 +9,7 @@ import numpy as np
 from scipy.special import expit, log_expit  # pyright: ignore[reportAttributeAccessIssue]  (compiled ufunc; exists at runtime, missing from scipy's type stubs)
 
 PT_COLS = ('mag_L', 'prob_L', 'mag_R', 'prob_R', 'choice_L')   # order of nll_pt1's data args
+HYBRID_PARAMS = ('omega_sum', 'beta_m', 'beta_mult', 'rho', 'gamma')
 
 def session_arrays(df):
     """Arrays for nll_pt1, in PT_COLS order."""
@@ -222,3 +223,85 @@ def nll_pt3(params, mag_L, prob_L, mag_R, prob_R, choice_L, lapse_sign=-1):
     p_lapse = expit(lapse_sign*s * zeta * c_prev)                  # P(chosen|lapse)
     p_chosen = (1 - delta) * p_engaged + delta * p_lapse
     return -np.sum(np.log(p_chosen))
+
+def nll_hybrid(params, mag_L, prob_L, mag_R, prob_R, choice_L, ):
+    """
+    NLL of NHB2019 hybrid model (Farashahi et al. 2019, Eq 7) in beta form
+
+    u(m) = m**rho (eq9), w(p) = exp(-(-ln p)**gamma) (eq10)
+    SV = omega_sum * [ (1 - beta_mult) * (beta_m * u(m) + (1 - beta_m) * w(p))
+                       + beta_mult * u(m) * w(p) ]
+    P(left) = sigmoid(SV_L - SV_R)   (Eq 8, no beta_0 / stay term)
+
+    Parameters
+    ----------
+    params : sequence of 5 floats, ORDER = HYBRID_PARAMS = (omega_sum, beta_m, beta_mult, rho, gamma)
+        omega_sum : overall scale (= omega_m + omega_p + omega_mult); plays the role of PT1's theta.
+        beta_m    : weight of u(m) within the additive part; beta_p = 1 - beta_m (Eq 6). [0, 1]
+        beta_mult : 0 = purely additive, 1 = purely multiplicative. [0, 1]
+        rho       : utility exponent. rho = 1 -> u(m) = m.
+        gamma     : Prelec curvature. gamma = 1 -> w(p) = p.
+    mag_L, prob_L, mag_R, prob_R, choice_L : as in nll_pt1.
+
+    Returns
+    -------
+    float
+        Summed NLL over trials
+
+    Notes
+    -----
+    Always takes all 5 params. Reduced flavor models (additive, multiplicative, EV/EU/SV/SU)
+    fix some params via wrapper functions, so none of the wrappers have free params that don't affect NLL
+    """
+    omega_sum, beta_m, beta_mult, rho, gamma = params 
+
+    def value(m, p):
+        um, wp = u(m, rho), w(p, gamma)
+        return omega_sum * ((1 - beta_mult) * (beta_m * um + (1 - beta_m) * wp) + beta_mult * um * wp) ## omega_sum does job of theta in PT equations
+    z = value(mag_L, prob_L) - value(mag_R, prob_R)
+    return -np.sum(choice_L * z - np.logaddexp(0, z))
+
+def make_nll(fixed):
+    """Build a reduced NHB model from nll_hybrid by fixing some of its parameters.
+
+    Parameters
+    ----------
+    fixed : dict {name: value}, names from HYBRID_PARAMS
+        Parameters held constant. E.g. {'beta_mult': 1, 'beta_m': 0.5} -> multiplicative.
+
+    Returns
+    -------
+    nll : callable(params, mag_L, prob_L, mag_R, prob_R, choice_L) -> float
+        Same signature as nll_pt1, so fit_session works unchanged. `params` holds only the
+        free parameters, in HYBRID_PARAMS order.
+    free_names : tuple of str
+        Names of the free parameters, in the order nll expects (pass to fit_session(names=...)).
+    """
+    unknown = set(fixed) - set(HYBRID_PARAMS)
+    if unknown:
+        raise ValueError(f'unknown parameter(s) {unknown}; expected names from {HYBRID_PARAMS}')
+    free_names = tuple(n for n in HYBRID_PARAMS if n not in fixed)
+
+    def nll(params, mag_L, prob_L, mag_R, prob_R, choice_L):
+        if len(params) != len(free_names):
+            raise ValueError(f'expected {len(free_names)} params {free_names}, got {len(params)}')
+        free = iter(params)
+        full = [fixed[n] if n in fixed else next(free) for n in HYBRID_PARAMS]
+        return nll_hybrid(full, mag_L, prob_L, mag_R, prob_R, choice_L)
+
+    return nll, free_names
+
+
+# the 12 NHB 2019 models = structure x flavour, each a dict of fixed parameters
+STRUCTURES = {
+    'additive':       {'beta_mult': 0},
+    'multiplicative': {'beta_mult': 1, 'beta_m': 0.5},   # beta_m has no effect when beta_mult = 1
+    'hybrid':         {},
+}
+FLAVOURS = {
+    'EV':    {'rho': 1, 'gamma': 1},   # u(m) = m, w(p) = p
+    'EV+PW': {'rho': 1},               # Prelec w(p) only
+    'EU':    {'gamma': 1},             # power u(m) only
+    'SU':    {},                       # both
+}
+NHB_MODELS = {(s, f): make_nll(STRUCTURES[s] | FLAVOURS[f]) for s in STRUCTURES for f in FLAVOURS}
