@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.optimize import minimize
 
+from monkey_reanalysis.data import diagnostic_trials
 from monkey_reanalysis.models import NHB_MODELS, nll_pt1, session_arrays
 
 BOUNDS_PT1 = [(0.1, 1), (0.1, 1), (0.1, 10)]     # (alpha, gamma, theta), authors' fit_ProspectTheory1.m
@@ -121,3 +122,70 @@ def fit_nhb_all(trials, bounds=BOUNDS_NHB, n_random=10, seed=0):
     fits['n_random'], fits['seed'] = n_random, seed
     fits['rho_ub'], fits['gamma_ub'] = bounds['rho'][1], bounds['gamma'][1]
     return fits
+
+
+def make_folds(df, k=5, seed=0):
+    """Assign each trial of ONE session to one of k CV folds, stratified by diagnostic trials.
+
+    Diagnostic and non-diagnostic trials are shuffled separately, laid end to end (diagnostic first)
+    and dealt round-robin into folds 0..k-1. So every fold gets ~n_diag/k diagnostic trials, and
+    fold sizes differ by at most 1. The folds depend only on (df, k, seed), never on the model, so
+    all models are scored on the same held-out trials (paired comparison).
+
+    Returns
+    -------
+    np.ndarray of int, shape (len(df),): fold id per trial, in df's row order.
+    """
+    rng = np.random.default_rng(seed)
+    diag = diagnostic_trials(df).to_numpy()
+    order = np.r_[rng.permutation(np.flatnonzero(diag)), rng.permutation(np.flatnonzero(~diag))]
+    folds = np.empty(len(df), dtype=int)
+    folds[order] = np.arange(len(df)) % k
+    return folds
+
+
+def cv_nhb_all(trials, bounds=BOUNDS_NHB, k=5, fold_seed=0, n_random=10, seed=0, models=None):
+    """k-fold cross-validated NLL of the NHB models, per session. One row per (session, model, fold).
+
+    For each session: folds from make_folds (same for every model). For each model and fold j:
+    fit on the other k-1 folds (fit_session, same multistart as the in-sample fits), then score
+    the NLL of fold j's trials at the fitted parameters.
+    CV-NLL of a (session, model) = sum of test_nll over its k folds (each trial held out once).
+
+    Parameters
+    ----------
+    trials : DataFrame from load_trials() (unrounded, as for the in-sample fits).
+    bounds : BOUNDS_NHB or BOUNDS_NHB_WIDE.
+    k, fold_seed : number of folds and the seed of the fold split.
+    n_random, seed : multistart settings passed to fit_session.
+    models : list of (structure, flavour), default all 12 in NHB_MODELS.
+
+    Returns
+    -------
+    DataFrame with monkey, session, structure, flavour, fold, the fitted params (NaN where fixed),
+    train_nll, test_nll, n_train, n_test, n_test_diag, converged, and the settings
+    (k, fold_seed, n_random, seed, rho_ub, gamma_ub).
+    """
+    import pandas as pd
+    models = list(NHB_MODELS) if models is None else models
+    rows = []
+    for (monkey, session), df in trials.groupby(['monkey', 'session']):
+        folds = make_folds(df, k=k, seed=fold_seed)
+        diag = diagnostic_trials(df).to_numpy()
+        for structure, flavour in models:
+            kw = nhb_fit_kwargs(structure, flavour, bounds)
+            for j in range(k):
+                test = folds == j
+                r = fit_session(df[~test], n_random=n_random, seed=seed, **kw)
+                params = [r[n] for n in kw['names']]
+                rows.append({
+                    'monkey': monkey, 'session': session, 'structure': structure, 'flavour': flavour,
+                    'fold': j, **{n: r[n] for n in kw['names']},
+                    'train_nll': r['nll'], 'test_nll': kw['nll'](params, *session_arrays(df[test])),
+                    'n_train': int((~test).sum()), 'n_test': int(test.sum()),
+                    'n_test_diag': int(diag[test].sum()), 'converged': r['converged'],
+                })
+    cv = pd.DataFrame(rows)
+    cv['k'], cv['fold_seed'], cv['n_random'], cv['seed'] = k, fold_seed, n_random, seed
+    cv['rho_ub'], cv['gamma_ub'] = bounds['rho'][1], bounds['gamma'][1]
+    return cv
