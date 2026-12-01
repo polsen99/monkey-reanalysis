@@ -24,18 +24,23 @@ BOUNDS_NHB = {
     'rho':       (0.1, 1.0),     # same as PT1 alpha (widening deferred)
     'gamma':     (0.1, 1.0),     # same as PT1 gamma
 }
+# wide: rho, gamma allowed > 1 (convex utility, S-shaped weighting). Additive fits pile up at 1 with BOUNDS_NHB.
+BOUNDS_NHB_WIDE = BOUNDS_NHB | {'rho': (0.1, 3.0), 'gamma': (0.1, 3.0)}
 # multiplicative: omega_sum lb 0.1 so multiplicative SU has exactly BOUNDS_PT1_HIGH_THETA
 BOUNDS_NHB_OVERRIDES = {'multiplicative': {'omega_sum': (0.1, 100.0)}}
 START_NHB = {'omega_sum': 10.0, 'beta_m': 0.5, 'beta_mult': 0.5, 'rho': 1.0, 'gamma': 1.0}   # omega/rho/gamma = authors' PT1 start
 
 
-def nhb_fit_kwargs(structure, flavour):
+def nhb_fit_kwargs(structure, flavour, bounds=BOUNDS_NHB):
     """Everything fit_session needs for one NHB model: fit_session(df, **nhb_fit_kwargs('additive', 'SU')).
+
+    bounds : dict {name: (lo, hi)}, e.g. BOUNDS_NHB (rho, gamma <= 1, as PT1) or BOUNDS_NHB_WIDE.
+        BOUNDS_NHB_OVERRIDES (multiplicative omega_sum lb 0.1) is applied on top.
 
     Returns dict with nll, names, bounds, start; bounds and start are in the model's free-param order.
     """
     nll, names = NHB_MODELS[(structure, flavour)]
-    bounds_by_name = BOUNDS_NHB | BOUNDS_NHB_OVERRIDES.get(structure, {})
+    bounds_by_name = bounds | BOUNDS_NHB_OVERRIDES.get(structure, {})
     return {
         'nll': nll,
         'names': names,
@@ -95,3 +100,24 @@ def fit_session(df, n_random=10, seed=0, bounds=BOUNDS_PT1, nll=nll_pt1,
         'best_start': best, # if ==0, author start was best
         'nll_authors_start': nlls[0], # what the single start gives
                 }
+
+def fit_nhb_all(trials, bounds=BOUNDS_NHB, n_random=10, seed=0):
+    """Fit all 12 NHB models to every session (in-sample). One row per (monkey, session, model).
+
+    Columns: monkey, session, structure, flavour, k (free params), the fitted params (NaN where fixed),
+    fit_session's outputs (nll, n_trials, converged, ...), bic = 2 nll + k ln n, and the settings
+    (n_random, seed, rho_ub, gamma_ub) so a saved CSV records how it was made.
+    """
+    import pandas as pd
+    rows = []
+    for (monkey, session), df in trials.groupby(['monkey', 'session']):
+        for structure, flavour in NHB_MODELS:
+            kw = nhb_fit_kwargs(structure, flavour, bounds)
+            r = fit_session(df, n_random=n_random, seed=seed, **kw)
+            rows.append({'monkey': monkey, 'session': session, 'structure': structure,
+                         'flavour': flavour, 'k': len(kw['names']), **r})
+    fits = pd.DataFrame(rows)
+    fits['bic'] = 2 * fits.nll + fits.k * np.log(fits.n_trials)
+    fits['n_random'], fits['seed'] = n_random, seed
+    fits['rho_ub'], fits['gamma_ub'] = bounds['rho'][1], bounds['gamma'][1]
+    return fits
