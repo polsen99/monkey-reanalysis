@@ -2,7 +2,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from monkey_reanalysis.data import diagnostic_trials
-from monkey_reanalysis.models import NHB_MODELS, nll_pt1, session_arrays
+from monkey_reanalysis.models import HYBRID_PARAMS, NHB_MODELS, beta_mult_scaled, nll_pt1, session_arrays
 
 BOUNDS_PT1 = [(0.1, 1), (0.1, 1), (0.1, 10)]     # (alpha, gamma, theta), authors' fit_ProspectTheory1.m
 BOUNDS_PT1_HIGH_THETA = [(0.1, 1), (0.1, 1), (0.1, 100)]   # theta cap 10 -> 100
@@ -189,3 +189,29 @@ def cv_nhb_all(trials, bounds=BOUNDS_NHB, k=5, fold_seed=0, n_random=10, seed=0,
     cv['k'], cv['fold_seed'], cv['n_random'], cv['seed'] = k, fold_seed, n_random, seed
     cv['rho_ub'], cv['gamma_ub'] = bounds['rho'][1], bounds['gamma'][1]
     return cv
+
+
+def hybrid_beta_scaled(fits, trials, flavours=('EV', 'SU')):
+    """Scaled beta_mult (models.beta_mult_scaled, both 'sd' and 'meanabs') for saved in-sample hybrid fits.
+
+    fits : DataFrame from fit_nhb_all (one bound set; may carry a 'bounds' column). Fixed parameters
+        are NaN there; rho, gamma are filled with 1 (EV-type flavours). Scales use each session's own trials.
+
+    Returns DataFrame: monkey, session, flavour, [bounds], beta_mult_raw, beta_mult_sd, beta_mult_meanabs,
+    sA_sd, sP_sd, sA_meanabs, sP_meanabs.
+    """
+    import pandas as pd
+    h = fits[(fits.structure == 'hybrid') & fits.flavour.isin(flavours)].copy()
+    h[['rho', 'gamma']] = h[['rho', 'gamma']].fillna(1.0)
+    by_sess = dict(tuple(trials.groupby(['monkey', 'session'])))
+    rows = []
+    for r in h.itertuples():
+        offers = session_arrays(by_sess[(r.monkey, r.session)])[:4]
+        params = [getattr(r, n) for n in HYBRID_PARAMS]
+        b_sd, sA_sd, sP_sd = beta_mult_scaled(params, *offers, scale='sd', return_scales=True)
+        b_ma, sA_ma, sP_ma = beta_mult_scaled(params, *offers, scale='meanabs', return_scales=True)
+        rows.append({'monkey': r.monkey, 'session': r.session, 'flavour': r.flavour,
+                     **({'bounds': r.bounds} if 'bounds' in h else {}),
+                     'beta_mult_raw': r.beta_mult, 'beta_mult_sd': b_sd, 'beta_mult_meanabs': b_ma,
+                     'sA_sd': sA_sd, 'sP_sd': sP_sd, 'sA_meanabs': sA_ma, 'sP_meanabs': sP_ma})
+    return pd.DataFrame(rows)

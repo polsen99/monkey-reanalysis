@@ -305,3 +305,48 @@ FLAVOURS = {
     'SU':    {},                       # both
 }
 NHB_MODELS = {(s, f): make_nll(STRUCTURES[s] | FLAVOURS[f]) for s in STRUCTURES for f in FLAVOURS}
+
+
+def beta_mult_scaled(params, mag_L, prob_L, mag_R, prob_R, scale='sd', return_scales=False):
+    """beta_mult rescaled so the additive and multiplicative terms are on the same footing (post hoc, no refit).
+
+    In nll_hybrid, SV_L - SV_R = omega_sum * [(1 - beta_mult) * dA + beta_mult * dP], with per trial
+        A = beta_m * u(m) + (1 - beta_m) * w(p)  (additive part),  P = u(m) * w(p)  (product),
+        dA = A_L - A_R, dP = P_L - P_R.
+    A term's push on choice ~ its weight x the typical size of its trial differences (s_A, s_P), so
+        beta_scaled = beta_mult * s_P / ((1 - beta_mult) * s_A + beta_mult * s_P)
+    = the product term's share of the choice push. With rho, gamma, beta_m fixed, rescaling dA and dP by
+    constants is a reparameterization of the hybrid, so the fit (max likelihood, CV-NLL) is unchanged.
+    omega_sum cancels in the ratio.
+
+    Parameters
+    ----------
+    params : sequence in HYBRID_PARAMS order (omega_sum, beta_m, beta_mult, rho, gamma). For EV-type
+        flavours pass rho = gamma = 1.
+    mag_L, prob_L, mag_R, prob_R : arrays of the trials that define the scale (normally the session's trials).
+    scale : 'sd' (population SD of dA, dP) or 'meanabs' (mean |dA|, mean |dP|, robust to a few large gaps).
+    return_scales : also return (s_A, s_P).
+
+    Returns
+    -------
+    float beta_scaled in [0, 1], or (beta_scaled, s_A, s_P). If the denominator is 0, returns beta_mult.
+    """
+    _, beta_m, beta_mult, rho, gamma = params
+
+    def parts(m, p):
+        um, wp = u(m, rho), w(p, gamma)
+        return beta_m * um + (1 - beta_m) * wp, um * wp
+
+    A_L, P_L = parts(mag_L, prob_L)
+    A_R, P_R = parts(mag_R, prob_R)
+    dA, dP = A_L - A_R, P_L - P_R
+    if scale == 'sd':
+        sA, sP = np.std(dA), np.std(dP)
+    elif scale == 'meanabs':
+        sA, sP = np.mean(np.abs(dA)), np.mean(np.abs(dP))
+    else:
+        raise ValueError(f"scale must be 'sd' or 'meanabs', got {scale!r}")
+
+    denom = (1 - beta_mult) * sA + beta_mult * sP
+    b = beta_mult if denom == 0 else beta_mult * sP / denom
+    return (b, sA, sP) if return_scales else b
