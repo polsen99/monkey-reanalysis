@@ -161,3 +161,54 @@ def test_nhb_fit_kwargs_order_and_pt1_match():
     a, g, t = BOUNDS_PT1_HIGH_THETA                 # PT1 order (alpha, gamma, theta)
     assert kw['bounds'] == [t, a, g]                # NHB order (omega_sum, rho, gamma)
     assert kw['start'] == (10.0, 1.0, 1.0)
+
+
+# --- scaled beta_mult --------------------------------------------------------------------------
+
+from scipy.optimize import minimize
+from monkey_reanalysis.models import beta_mult_scaled, simulate_choices  # noqa: E402
+
+
+@pytest.mark.parametrize('scale', ['sd', 'meanabs'])
+def test_beta_scaled_endpoints_and_monotonic(trials, scale):
+    """beta_mult = 0 -> 0, = 1 -> 1, and increasing in beta_mult (rho, gamma, beta_m fixed)."""
+    offers = trials[:4]
+    f = lambda b: beta_mult_scaled((10.0, 0.4, b, 0.6, 0.5), *offers, scale=scale)
+    assert f(0.0) == 0.0 and np.isclose(f(1.0), 1.0)
+    vals = [f(b) for b in np.linspace(0, 1, 11)]
+    assert np.all(np.diff(vals) > 0)
+
+
+def test_beta_scaled_unchanged_when_scales_equal():
+    """If dA and dP have the same scale, rescaling changes nothing. With beta_m = 1 and p = 1 on both sides
+    (w(1) = 1), A = u(m) = P, so dA == dP exactly and beta_scaled == beta_mult."""
+    rng = np.random.default_rng(3)
+    mL, mR = rng.choice(MAGS, 40), rng.choice(MAGS, 40)
+    ones = np.ones(40)
+    for scale in ('sd', 'meanabs'):
+        b, sA, sP = beta_mult_scaled((1.0, 1.0, 0.3, 0.7, 0.5), mL, ones, mR, ones, scale=scale, return_scales=True)
+        assert np.isclose(sA, sP) and np.isclose(b, 0.3)
+
+
+def test_scaled_hybrid_is_reparameterization():
+    """Hybrid EV (beta_m fixed) fit as omega_sum, beta_mult on raw dA, dP reaches the same min NLL as a fit with
+    free weights on the SD-normalised terms, c_A * dA/sA + c_P * dP/sP. So the scaled beta_mult needs no refit,
+    and it equals c_P / (c_A + c_P) of the normalised fit."""
+    rng = np.random.default_rng(0)
+    n = 4000
+    mL, pL, mR, pR = (rng.choice(MAGS, n), rng.choice(PROBS, n), rng.choice(MAGS, n), rng.choice(PROBS, n))
+    beta_m = 0.5
+    A = lambda m, p: beta_m * m + (1 - beta_m) * p
+    dA, dP = A(mL, pL) - A(mR, pR), mL * pL - mR * pR
+    z_true = 8.0 * (0.6 * dA + 0.4 * dP)
+    y = (rng.random(n) < 1 / (1 + np.exp(-z_true))).astype(int)
+
+    stable = lambda z: -np.sum(y * z - np.logaddexp(0, z))
+    raw = minimize(lambda q: stable(q[0] * ((1 - q[1]) * dA + q[1] * dP)), x0=[5, 0.5],
+                   bounds=[(0, 100), (0, 1)], method='L-BFGS-B')
+    sA, sP = dA.std(), dP.std()
+    norm = minimize(lambda c: stable(c[0] * dA / sA + c[1] * dP / sP), x0=[1, 1],
+                    bounds=[(0, None), (0, None)], method='L-BFGS-B')
+    assert np.isclose(raw.fun, norm.fun, atol=1e-4)
+    b_scaled = beta_mult_scaled((raw.x[0], beta_m, raw.x[1], 1.0, 1.0), mL, pL, mR, pR)
+    assert np.isclose(b_scaled, norm.x[1] / norm.x.sum(), atol=1e-3)
