@@ -6,15 +6,3 @@ Code for 2026-27 rotation project with Dr. Soltani, working with data from Vesel
 ### Data usage
 Data used were downloaded from https://doi.org/10.5281/zenodo.15020705 on 11/25/2026.
 Veselic, S. (2025). A cognitive map for value-guided choice in ventromedial prefrontal cortex [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.15020705
-
-### Setup
-```bash
-uv sync
-uv run nbstripout --install
-```
-
-### Status
-2026-11-27: initialized
-
-### Settings
-**PT1 settings**: bounds = BOUNDS_PT1, start = START_AUTHORS + 10 uniform starts, seed = 0, L-BFGS-B
