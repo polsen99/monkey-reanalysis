@@ -76,3 +76,22 @@ def fig1b_session_accuracy() -> pd.DataFrame:
     f = out.monkey == 'F'
     assert np.allclose(out.loc[f, 'acc_corrected'], out.loc[f, 'acc_published'])   # F unaffected
     return out
+
+
+def session_info() -> pd.DataFrame:
+    """Stimulus set and day-within-set per session, from auxStruct.dayInformation_stimSet (per unit; col 1 = day,
+    col 2 = stimulus set). Day 1 = first day with a new stimulus set. Set number never decreases with session
+    number and day counts up within a set, so session numbers are chronological.
+
+    Returns DataFrame: monkey, session, stimset, day, order (1 = first session of that monkey).
+    """
+    with h5py.File(data_dir() / 'auxStruct.mat') as h:
+        di = h['auxStruct/dayInformation_stimSet'][()].T          # (724 units, 2)
+        us = h['auxStruct/unitSessions'][()].T                    # (724 units, 14)
+    info = pd.DataFrame({'monkey': pd.Series(us[:, 5].astype(int)).map(MONKEY), 'session': us[:, 1].astype(int),
+                         'day': di[:, 0].astype(int), 'stimset': di[:, 1].astype(int)})
+    assert (info.groupby(['monkey', 'session'])[['day', 'stimset']].nunique() == 1).all().all()   # one value per session
+    info = info.drop_duplicates(['monkey', 'session']).sort_values(['monkey', 'session']).reset_index(drop=True)
+    assert (info.groupby('monkey').stimset.diff().dropna() >= 0).all()                          # chronological
+    info['order'] = info.groupby('monkey').cumcount() + 1
+    return info[['monkey', 'session', 'stimset', 'day', 'order']]
