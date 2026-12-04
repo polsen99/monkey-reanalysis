@@ -12,6 +12,13 @@ MAG_LEVELS = np.array([0.15, 0.35, 0.55, 0.75, 0.95])
 PROB_LEVELS = np.array([0.1, 0.3, 0.5, 0.7, 0.9])
 
 
+def _dataset(h, key) -> np.ndarray:
+    """Read an HDF5 dataset as an array (checks it is a Dataset, not a Group; also satisfies the type checker)."""
+    ds = h[key]
+    assert isinstance(ds, h5py.Dataset), f'{key} is not a dataset'
+    return ds[()]
+
+
 def _read_cells(h, name):
     """Read a 54x1 MATLAB cell array of 1x5 vectors -> (54, 5) array."""
     refs = h[f'data_file/{name}'][()].ravel()
@@ -32,7 +39,7 @@ def load_author_fits() -> pd.DataFrame:
         u_auth = _read_cells(h, 'sub_estimates_mag')
         w_auth = _read_cells(h, 'sub_estimates_prob')
     with h5py.File(d / 'auxStruct.mat') as h:
-        sess_order = h['auxStruct/sessions'][()].ravel().astype(int)   # sessionsF (25) ++ sessionsM (29)
+        sess_order = _dataset(h, 'auxStruct/sessions').ravel().astype(int)   # sessionsF (25) ++ sessionsM (29)
 
     alpha_lv = np.log(u_auth) / np.log(MAG_LEVELS)
     gamma_lv = np.log(-np.log(w_auth)) / np.log(-np.log(PROB_LEVELS))
@@ -86,8 +93,8 @@ def session_info() -> pd.DataFrame:
     Returns DataFrame: monkey, session, stimset, day, order (1 = first session of that monkey).
     """
     with h5py.File(data_dir() / 'auxStruct.mat') as h:
-        di = h['auxStruct/dayInformation_stimSet'][()].T          # (724 units, 2)
-        us = h['auxStruct/unitSessions'][()].T                    # (724 units, 14)
+        di = _dataset(h, 'auxStruct/dayInformation_stimSet').T          # (724 units, 2)
+        us = _dataset(h, 'auxStruct/unitSessions').T                    # (724 units, 14)
     info = pd.DataFrame({'monkey': pd.Series(us[:, 5].astype(int)).map(MONKEY), 'session': us[:, 1].astype(int),
                          'day': di[:, 0].astype(int), 'stimset': di[:, 1].astype(int)})
     assert (info.groupby(['monkey', 'session'])[['day', 'stimset']].nunique() == 1).all().all()   # one value per session
