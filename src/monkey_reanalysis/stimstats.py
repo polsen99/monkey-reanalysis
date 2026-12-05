@@ -28,6 +28,8 @@ def trial_features(df: pd.DataFrame) -> pd.DataFrame:
         conflict  : dm * dp < 0 (one option better in m, the other in p; carries weight-ratio information)
         tie_m, tie_p : dm == 0, dp == 0;  identical : both
         trial_idx : 0-based position within the session
+        if prob_top is present (cue layout: True = probability cue on top, magnitude on bottom):
+        bottom_attr_diff, top_attr_diff : dm or dp, whichever attribute was on the bottom / top row
         if choice_L and rewarded are present:
         m_chosen  : magnitude of the chosen option
         juice_cum : juice received BEFORE this trial = sum over s < t of m_chosen_s * rewarded_s
@@ -46,6 +48,10 @@ def trial_features(df: pd.DataFrame) -> pd.DataFrame:
     out['tie_p'] = out.dp == 0
     out['identical'] = out.tie_m & out.tie_p
     out['trial_idx'] = out.groupby(KEY).cumcount()
+    if 'prob_top' in out:
+        top = out.prob_top.to_numpy(bool)
+        out['top_attr_diff'] = np.where(top, out.dp, out.dm)
+        out['bottom_attr_diff'] = np.where(top, out.dm, out.dp)
     if {'choice_L', 'rewarded'} <= set(out.columns):
         out['m_chosen'] = np.where(out.choice_L == 1, mL, mR)
         juice = out.m_chosen * out.rewarded
@@ -122,6 +128,36 @@ def _juice_stats(f: pd.DataFrame) -> dict:
             'resid_frac_juice': resid.std() / j.std() if j.std() > 0 else np.nan}   # = sqrt(1 - r^2)
 
 
+def _layout_stats(f: pd.DataFrame) -> dict:
+    """Cue layout (prob_top). Randomisation checks + model-free choice summaries on conflict trials.
+
+    frac_prob_top      : share of trials with the probability cue on top (design: ~0.5)
+    autocorr_prob_top  : lag-1 autocorrelation of the layout (trial-to-trial randomisation -> ~0)
+    corr_top_conflict  : does layout co-vary with trial type? (should be ~0 if layout is independent of the pair)
+    Choice summaries (conflict trials only, so the two attributes point to different options; need choice_L):
+    p_bottom_wins      : P(chose the option that is better on the BOTTOM cue). 0.5 = no position effect,
+                         since each attribute is on the bottom half the time
+    p_choose_p_top / p_choose_p_bottom : P(chose the higher-probability option) when prob is on top / bottom
+    """
+    nan = {k: np.nan for k in ('frac_prob_top', 'autocorr_prob_top', 'corr_top_conflict',
+                               'p_bottom_wins', 'p_choose_p_top', 'p_choose_p_bottom')}
+    if 'prob_top' not in f:
+        return nan
+    top = f.prob_top.to_numpy(float)
+    out = nan | {'frac_prob_top': top.mean(), 'autocorr_prob_top': _corr(top[:-1], top[1:]),
+                 'corr_top_conflict': _corr(top, f.conflict.to_numpy(float))}
+    if 'choice_L' in f:
+        c = f[f.conflict]
+        chose_L = c.choice_L.to_numpy() == 1
+        chose_bottom_better = chose_L == (c.bottom_attr_diff.to_numpy() > 0)
+        chose_p_better = chose_L == (c.dp.to_numpy() > 0)
+        ptop = c.prob_top.to_numpy(bool)
+        out |= {'p_bottom_wins': chose_bottom_better.mean(),
+                'p_choose_p_top': chose_p_better[ptop].mean() if ptop.any() else np.nan,
+                'p_choose_p_bottom': chose_p_better[~ptop].mean() if (~ptop).any() else np.nan}
+    return out
+
+
 def session_stats(df: pd.DataFrame, first_n: int | None = None, info: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per (monkey, session) of step-0 statistics.
 
@@ -132,7 +168,7 @@ def session_stats(df: pd.DataFrame, first_n: int | None = None, info: pd.DataFra
     f = trial_features(df)
     if first_n is not None:
         f = f[f.trial_idx < first_n]
-    rows = [{'monkey': m, 'session': s, **_stimulus_stats(g), **_juice_stats(g)} for (m, s), g in f.groupby(KEY)]
+    rows = [{'monkey': m, 'session': s, **_stimulus_stats(g), **_layout_stats(g), **_juice_stats(g)} for (m, s), g in f.groupby(KEY)]
     out = pd.DataFrame(rows)
     if first_n is not None:
         out['first_n'] = first_n
@@ -147,8 +183,8 @@ def simulate_uniform(n_trials, n_sims: int = 200, seed: int = 0) -> pd.DataFrame
 
     n_trials : session lengths (e.g. the real sessions' n_trials); n_sims sessions are simulated per entry,
                so the null has the same trial counts as the data (sampling noise matters at ~230 trials).
-    Returns trials with columns monkey='sim', session (0..), trial, mag_L, prob_L, mag_R, prob_R.
-    Identical L/R options are allowed (expected 1/25 = 4% of trials).
+    Returns trials with columns monkey='sim', session (0..), trial, mag_L, prob_L, mag_R, prob_R, prob_top.
+    Identical L/R options are allowed (expected 1/25 = 4% of trials). Layout prob_top is a fair coin per trial.
     """
     rng = np.random.default_rng(seed)
     lengths = np.repeat(np.asarray(n_trials, int), n_sims)
@@ -159,6 +195,7 @@ def simulate_uniform(n_trials, n_sims: int = 200, seed: int = 0) -> pd.DataFrame
         'trial': np.concatenate([np.arange(k) for k in lengths]),
         'mag_L': rng.choice(MAG_LEVELS, n), 'prob_L': rng.choice(PROB_LEVELS, n),
         'mag_R': rng.choice(MAG_LEVELS, n), 'prob_R': rng.choice(PROB_LEVELS, n),
+        'prob_top': rng.random(n) < 0.5,
     })
 
 

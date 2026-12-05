@@ -18,6 +18,7 @@ def hand_df():
         'prob_R': [0.5,          0.7,                    0.1],
         'choice_L': [1, 0, 1],
         'rewarded': [0, 1, 1],
+        'prob_top': [True, False, True],
     })
 
 
@@ -31,6 +32,8 @@ def test_trial_features_hand_example():
     assert f.m_chosen.tolist() == [0.95, 0.55, 0.75]
     # juice before trial t: trial 0 nothing; trial 1 gets trial 0 (unrewarded) = 0; trial 2 gets trial 1 = 0.55
     assert np.allclose(f.juice_cum, [0.0, 0.0, 0.55])
+    # prob on top -> magnitude is the bottom cue
+    assert np.allclose(f.bottom_attr_diff, [0.6, -0.4, 0.6]) and np.allclose(f.top_attr_diff, [-0.4, 0.0, 0.8])
 
 
 def test_juice_no_leakage_and_resets_per_session():
@@ -78,6 +81,18 @@ def test_pair_table_and_uniformity():
     assert uniformity_tests(biased).iloc[0].independence_p < 1e-10
 
 
+def test_layout_choice_summaries():
+    """Simulated chooser who always follows the BOTTOM cue on conflict trials -> p_bottom_wins = 1,
+    picks the higher-p option only when p is on the bottom."""
+    sim = simulate_uniform([2000], n_sims=1, seed=4)
+    f = trial_features(sim)
+    sim = sim.assign(choice_L=(f.bottom_attr_diff > 0).astype(int).to_numpy(), rewarded=1)
+    st = session_stats(sim).iloc[0]
+    assert st.p_bottom_wins == 1 and st.p_choose_p_bottom == 1 and st.p_choose_p_top == 0
+    assert st.frac_prob_top == pytest.approx(0.5, abs=0.03)
+    assert abs(st.autocorr_prob_top) < 0.06 and abs(st.corr_top_conflict) < 0.06
+
+
 @pytest.mark.skipif(not (REPO / 'config.local.toml').exists(), reason='no local data')
 def test_real_data_session_stats():
     from monkey_reanalysis.data import load_trials
@@ -85,6 +100,7 @@ def test_real_data_session_stats():
     st = session_stats(load_trials(), info=session_info())
     assert len(st) == 54 and st.n_trials.sum() == 12540
     assert st.stimset.notna().all()
+    assert st.frac_prob_top.between(0.3, 0.7).all()            # layout roughly balanced in every session
     f = trial_features(load_trials())
     assert np.allclose(f.dEV, f.pbar * f.dm + f.mbar * f.dp, atol=1e-6)
     assert (f.groupby(['monkey', 'session']).juice_cum.first() == 0).all()
