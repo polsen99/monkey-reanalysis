@@ -8,7 +8,7 @@ import pandas as pd
 import scipy.io as sio
 
 REPO = Path(__file__).resolve().parents[2]
-FIELDS = ["Left_pay", "Left_prob", "Right_pay", "Right_prob", "ChML", "ChMR", "Rewarded"]
+FIELDS = ["Left_pay", "Left_prob", "Right_pay", "Right_prob", "ChML", "ChMR", "Rewarded", "Prob_top"]
 MONKEY = {0: 'F', 1: 'M'} # verified against sessionF/M
 
 # expected dataset size (checked 2026-11-27 against both AuxiliaryCells and auxLFP)
@@ -62,6 +62,8 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
         mag_L, prob_L, mag_R, prob_R : cue values of the left/right option
         choice_L : 1 if the left option was chosen, else 0
         rewarded : raw `Rewarded` field
+        prob_top : True if the probability cue was on top (raw `Prob_top` == 1; 2 = magnitude on top).
+                   Coding confirmed by project Claude 2026-12-04 (authors' generateAngleRegressor.m, spatial_values).
     """
     recs, lookup = _load_records(source, data_dir())
 
@@ -82,6 +84,7 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
         chml, chmr = rec['ChML'], rec['ChMR']
         # exactly one side has a nonzero chosen magnitude on every trial
         assert np.all((chml > 0) ^ (chmr > 0)), f'ambiguous choice in {(monkey, session)}'
+        assert np.isin(rec['Prob_top'], [1, 2]).all(), f'unexpected Prob_top code in {(monkey, session)}'
 
         frames.append(pd.DataFrame({
             'monkey': MONKEY[monkey],
@@ -93,6 +96,7 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
             'prob_R': rec['Right_prob'],
             'choice_L': (chml > 0).astype(int),
             'rewarded': rec['Rewarded'],
+            'prob_top': rec['Prob_top'] == 1,
         }))
     trials = pd.concat(frames, ignore_index=True)
 
