@@ -42,6 +42,21 @@ def _load_records(source: str, d: Path) -> tuple[list[dict], np.ndarray]:
     return recs, lookup
 
 
+def _rt_from_codes(codes) -> np.ndarray:
+    """Per-trial RT (ms) = time of event code 4 minus time of event code 62, as in the authors'
+    util/load_cfg_values.m (`trialRT(j) = foo(foo(:,1)==4,2) - foo(foo(:,1)==62,2)`). Each trial's Codes is an
+    (n_events, 2) array of (code, time ms). Code meanings are not documented in the code; 62 -> 4 is the
+    authors' RT definition (plausibly cue onset -> response). Values are capped at 2000 ms in the data.
+    """
+    rt = []
+    for cc in codes:
+        cc = np.asarray(cc)
+        t62, t4 = cc[cc[:, 0] == 62, 1], cc[cc[:, 0] == 4, 1]
+        assert len(t62) == 1 and len(t4) == 1, 'expected exactly one code 62 and one code 4 per trial'
+        rt.append(float(t4[0]) - float(t62[0]))
+    return np.array(rt)
+
+
 def load_trials(source: str = 'cells') -> pd.DataFrame:
     """
     One row per unique trial. Deduplicate per-unit/per-channel copies by (monkey, session)
@@ -62,6 +77,7 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
         mag_L, prob_L, mag_R, prob_R : cue values of the left/right option
         choice_L : 1 if the left option was chosen, else 0
         rewarded : raw `Rewarded` field
+        rt       : reaction time in ms (event code 4 minus code 62; see _rt_from_codes)
         prob_top : True if the probability cue was on top (raw `Prob_top` == 1; 2 = magnitude on top).
                    Coding confirmed by project Claude 2026-12-04 (authors' generateAngleRegressor.m, spatial_values).
     """
@@ -77,6 +93,7 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
             # every copy of a session must carry identical behavior
             for f in FIELDS:
                 assert np.array_equal(kept[k][f], rec[f]), f'{k}: field {f} differs between copies'
+            assert np.array_equal(_rt_from_codes(kept[k]['Codes']), _rt_from_codes(rec['Codes'])), f'{k}: RT differs'
 
     # 2. one DataFrame per session, then stack
     frames = []
@@ -97,6 +114,7 @@ def load_trials(source: str = 'cells') -> pd.DataFrame:
             'choice_L': (chml > 0).astype(int),
             'rewarded': rec['Rewarded'],
             'prob_top': rec['Prob_top'] == 1,
+            'rt': _rt_from_codes(rec['Codes']),
         }))
     trials = pd.concat(frames, ignore_index=True)
 
