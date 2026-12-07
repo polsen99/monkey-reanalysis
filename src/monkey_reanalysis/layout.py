@@ -5,7 +5,6 @@ prob_top = True: probability on top, magnitude on the bottom row (and vice versa
 
 Layout-weight model (linear m, p; "EV flavour" of the additive model, with a separate weight per attribute x row):
     logit P(L) = w_m_bot dm [m on bottom] + w_m_top dm [m on top] + w_p_bot dp [p on bottom] + w_p_top dp [p on top]
-                 (+ intercepts)
 No position effect  <=>  w_m_bot = w_m_top and w_p_bot = w_p_top.
 Bottom index BI = log( (w_m_bot + w_p_bot) / (w_m_top + w_p_top) ): 0 = no position effect, log 2 = bottom cue
 weighted twice as much as the top cue. top_share = top / (top + bottom) weight: 0.5 = no position effect,
@@ -74,10 +73,10 @@ def fit_logit(X: np.ndarray, y: np.ndarray, l2: float = 1e-6):
     return res.x, se, float(res.fun)
 
 
-def layout_design(f: pd.DataFrame, intercepts: str = 'session', dm=None, dp=None) -> pd.DataFrame:
+def layout_design(f: pd.DataFrame, intercepts: str = 'none', dm=None, dp=None) -> pd.DataFrame:
     """Design matrix of the layout-weight model.
 
-    intercepts : 'session' (one side-bias intercept per session), 'single', or 'none'
+    intercepts : 'none' (default), 'session' (one side-bias intercept per session) or 'single'
     dm, dp     : optional replacements for f.dm, f.dp (e.g. differences of fitted u(m), w(p) for curvature)
     """
     dm = f.dm.to_numpy() if dm is None else np.asarray(dm)
@@ -103,9 +102,9 @@ def _summarise(coef, se, names, nll, n):
     return {k: v for k, v in out.items() if not k.startswith(('b0', 'se_b0'))}
 
 
-def fit_layout(f: pd.DataFrame, by=('monkey',), intercepts: str = 'session', dm=None, dp=None) -> pd.DataFrame:
-    """Fit the layout-weight model separately for each group in `by` (pooled over sessions within a group,
-    one intercept per session). Use by=('monkey', 'session') for per-session fits."""
+def fit_layout(f: pd.DataFrame, by=('monkey',), intercepts: str = 'none', dm=None, dp=None) -> pd.DataFrame:
+    """Fit the layout-weight model separately for each group in `by` (pooled over sessions within a group).
+    Use by=('monkey', 'session') for per-session fits."""
     rows = []
     by = list(by)
     for key, g in f.groupby(by):
