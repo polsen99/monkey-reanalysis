@@ -122,17 +122,6 @@ def fit_layout(f: pd.DataFrame, by=('monkey',), intercepts: str = 'none', dm=Non
 
 
 # --------------------------------------------------------------------------------------------- RT
-def rt_regression(f: pd.DataFrame) -> pd.DataFrame:
-    """Per session, OLS of z(log RT) on |Δ bottom attribute| and |Δ top attribute| (rt_ok trials).
-    Negative coefficient = larger differences in that row speed the choice up."""
-    rows = []
-    for (m, s), g in f[f.rt_ok].groupby(KEY):
-        X = np.column_stack([np.ones(len(g)), g.bottom_attr_diff.abs(), g.top_attr_diff.abs()])
-        b, *_ = np.linalg.lstsq(X, g.z_log_rt.to_numpy(), rcond=None)
-        rows.append({'monkey': m, 'session': s, 'b_abs_bottom': b[1], 'b_abs_top': b[2]})
-    return pd.DataFrame(rows)
-
-
 def simulate_ddm(trials: pd.DataFrame, v_bot: float, v_top: float, top_onset: float = 0.0, bound: float = 0.6,
                  sigma: float = 1.0, t_nd: float = 0.3, dt: float = 0.002, max_t: float = 1.7, seed: int = 0):
     """Drift-diffusion choices and RTs for the trials in f (illustration of what each account predicts).
