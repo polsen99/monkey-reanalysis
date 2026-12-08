@@ -58,6 +58,10 @@ def test_layout_features_conflict_columns_and_bins():
     counts = f[f.rt_ok].groupby(['session', 'rt_bin']).size()
     assert counts.groupby('session').agg(lambda x: x.max() - x.min()).max() <= 1   # equal-size RT bins per session
     assert set(f.trial_third) == {0, 1, 2}
+    halves = f[f.rt_ok].groupby(['session', 'rt_half']).size().unstack()
+    assert ((halves[0] - halves[1]).abs() <= 1).all()                              # median split per session
+    assert (f[f.rt_ok].groupby(['session', 'rt_half']).rt.max().unstack()[0]
+            <= f[f.rt_ok].groupby(['session', 'rt_half']).rt.min().unstack()[1]).all()   # fast half is faster
 
 
 def test_fit_layout_recovers_weights():
@@ -123,3 +127,4 @@ def test_real_rt_column():
     d = load_trials()
     assert d.rt.notna().all() and 400 < d.rt.median() < 700
     assert d.rt.between(200, 2000).mean() > 0.99
+

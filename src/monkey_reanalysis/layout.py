@@ -33,6 +33,7 @@ def layout_features(df: pd.DataFrame, n_rt_bins: int = 4) -> pd.DataFrame:
     rt_ok             : RT within RT_RANGE
     log_rt, z_log_rt  : log RT and its within-session z-score (removes session-level speed differences)
     rt_bin            : within-session RT quantile bin 0..n_rt_bins-1 (rt_ok trials only, else -1)
+    rt_half           : within-session median split, 0 = fast half, 1 = slow half (rt_ok trials only, else -1)
     trial_third       : 0, 1, 2 = early / middle / late third of the session
     """
     f = trial_features(df)
@@ -50,6 +51,9 @@ def layout_features(df: pd.DataFrame, n_rt_bins: int = 4) -> pd.DataFrame:
         f['rt_bin'] = -1
         f.loc[f.rt_ok, 'rt_bin'] = g.transform(lambda x: pd.qcut(x.rank(method='first'), n_rt_bins, labels=False))
         f['rt_bin'] = f.rt_bin.astype(int)
+        f['rt_half'] = -1
+        f.loc[f.rt_ok, 'rt_half'] = g.transform(lambda x: pd.qcut(x.rank(method='first'), 2, labels=False))
+        f['rt_half'] = f.rt_half.astype(int)
     n = f.groupby(KEY).trial_idx.transform('size')
     f['trial_third'] = np.minimum((3 * f.trial_idx // n).astype(int), 2)
     return f
